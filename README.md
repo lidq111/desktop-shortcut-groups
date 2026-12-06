@@ -35,6 +35,8 @@
 
 脚本使用 Windows 的 .NET Framework C# 编译器，输出 `dist\DesktopShortcutGroups.exe`。
 
+GitHub 公开版本与程序集的产品版本一致。Windows 文件版本用于判断本地安装是否需要更新。
+
 ## 许可证
 
 [MIT](LICENSE)

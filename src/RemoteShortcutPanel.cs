@@ -17,7 +17,8 @@ using Timer = System.Windows.Forms.Timer;
 
 [assembly: System.Reflection.AssemblyTitle("Desktop Shortcut Groups")]
 [assembly: System.Reflection.AssemblyProduct("Desktop Shortcut Groups")]
-[assembly: System.Reflection.AssemblyVersion("3.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("3.4.0.0")]
 
 namespace RemoteShortcutPanel
