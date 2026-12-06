@@ -18,8 +18,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly: System.Reflection.AssemblyTitle("Desktop Shortcut Groups")]
 [assembly: System.Reflection.AssemblyProduct("Desktop Shortcut Groups")]
 [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.4.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.0.1")]
+[assembly: System.Reflection.AssemblyFileVersion("3.4.1.0")]
 
 namespace RemoteShortcutPanel
 {
@@ -1130,32 +1130,19 @@ namespace RemoteShortcutPanel
 
         internal static Bitmap ReadPreview(string path)
         {
-            if (IsIcon(path))
-            {
-                var handle = LoadImage(IntPtr.Zero, path, 1, 36, 36, 0x0010); // IMAGE_ICON, LR_LOADFROMFILE
-                if (handle == IntPtr.Zero)
-                    throw new IOException("无法读取这张 ICO 图标，请选择另一张图片。");
-                return ShortcutIcon.ReadHandle(handle);
-            }
-            using (var image = Image.FromFile(path))
-                return Resize(image, 36);
+            using (var image = ReadImage(path))
+                return RenderFrame(image, FindArtwork(image), 36);
         }
 
         internal static void Save(string path, string destination)
         {
-            if (IsIcon(path))
-            {
-                using (ReadPreview(path))
-                    File.Copy(path, destination);
-                return;
-            }
-
             var frames = new List<byte[]>();
-            using (var image = Image.FromFile(path))
+            using (var image = ReadImage(path))
             {
+                var artwork = FindArtwork(image);
                 foreach (int size in Sizes)
                 {
-                    using (var bitmap = Resize(image, size))
+                    using (var bitmap = RenderFrame(image, artwork, size))
                     using (var buffer = new MemoryStream())
                     {
                         if (size == 256)
@@ -1191,9 +1178,15 @@ namespace RemoteShortcutPanel
             }
         }
 
-        private static bool IsIcon(string path)
+        private static Bitmap ReadImage(string path)
         {
-            return String.Equals(Path.GetExtension(path), ".ico", StringComparison.OrdinalIgnoreCase);
+            if (!String.Equals(Path.GetExtension(path), ".ico", StringComparison.OrdinalIgnoreCase))
+                return new Bitmap(path);
+
+            var handle = LoadImage(IntPtr.Zero, path, 1, 256, 256, 0x0010); // IMAGE_ICON, LR_LOADFROMFILE
+            if (handle == IntPtr.Zero)
+                throw new IOException("无法读取这张 ICO 图标，请选择另一张图片。");
+            return ShortcutIcon.ReadHandle(handle);
         }
 
         private static void WriteBitmapFrame(Bitmap image, Stream output)
@@ -1226,17 +1219,63 @@ namespace RemoteShortcutPanel
             }
         }
 
-        private static Bitmap Resize(Image image, int size)
+        private static Rectangle FindArtwork(Bitmap image)
+        {
+            var canvas = new Rectangle(Point.Empty, image.Size);
+            if (image.RawFormat.Equals(ImageFormat.Jpeg))
+                return CenterSquare(canvas);
+
+            int left = canvas.Width, top = canvas.Height, right = -1, bottom = -1;
+            var hasTransparency = false;
+            var pixels = image.LockBits(canvas, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[canvas.Width * 4];
+                for (int y = 0; y < canvas.Height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(pixels.Scan0, y * pixels.Stride), row, 0, row.Length);
+                    for (int x = 0; x < canvas.Width; x++)
+                    {
+                        var alpha = row[x * 4 + 3];
+                        hasTransparency |= alpha < 255;
+                        if (alpha == 0)
+                            continue;
+                        left = Math.Min(left, x);
+                        right = Math.Max(right, x);
+                        top = Math.Min(top, y);
+                        bottom = y;
+                    }
+                }
+            }
+            finally { image.UnlockBits(pixels); }
+
+            if (right < 0)
+                throw new IOException("这张图片完全透明，请选择一张有可见内容的图片。");
+            return hasTransparency ? Rectangle.FromLTRB(left, top, right + 1, bottom + 1) : CenterSquare(canvas);
+        }
+
+        private static Rectangle CenterSquare(Rectangle canvas)
+        {
+            var length = Math.Min(canvas.Width, canvas.Height);
+            return new Rectangle((canvas.Width - length) / 2, (canvas.Height - length) / 2, length, length);
+        }
+
+        private static Bitmap RenderFrame(Bitmap image, Rectangle artwork, int size)
         {
             var output = new Bitmap(size, size, PixelFormat.Format32bppArgb);
-            var scale = Math.Min((double)size / image.Width, (double)size / image.Height);
-            var width = Math.Max(1, (int)Math.Round(image.Width * scale));
-            var height = Math.Max(1, (int)Math.Round(image.Height * scale));
+            var padding = Math.Max(1, (int)Math.Round(size * 0.05));
+            var scale = (double)(size - 2 * padding) / Math.Max(artwork.Width, artwork.Height);
+            var width = Math.Max(1, (int)Math.Round(artwork.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(artwork.Height * scale));
+            var target = new Rectangle((size - width) / 2, (size - height) / 2, width, height);
             using (var drawing = Graphics.FromImage(output))
+            using (var attributes = new ImageAttributes())
             {
                 drawing.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 drawing.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                drawing.DrawImage(image, new Rectangle((size - width) / 2, (size - height) / 2, width, height));
+                attributes.SetWrapMode(WrapMode.TileFlipXY);
+                drawing.DrawImage(image, target, artwork.X, artwork.Y, artwork.Width, artwork.Height,
+                    GraphicsUnit.Pixel, attributes);
             }
             return output;
         }
